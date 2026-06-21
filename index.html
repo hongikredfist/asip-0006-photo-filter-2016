@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>2016 감성 필터</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    background: #f5f3ee;
+    color: #222;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 24px 16px 48px;
+  }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  p.sub { margin: 0 0 20px; color: #777; font-size: 14px; }
+  .drop {
+    width: 100%;
+    max-width: 520px;
+    border: 2px dashed #c8c2b4;
+    border-radius: 12px;
+    background: #fff;
+    padding: 32px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: #e0732f; background: #fff7f0; }
+  .drop input { display: none; }
+  canvas {
+    max-width: 100%;
+    margin-top: 20px;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12);
+    display: none;
+  }
+  .actions { margin-top: 16px; display: none; gap: 8px; }
+  button {
+    font-size: 15px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .download { background: #e0732f; color: #fff; }
+  .reset { background: #e6e2d8; color: #444; }
+</style>
+</head>
+<body>
+  <h1>2016 감성 필터</h1>
+  <p class="sub">사진 한 장을 올리면 그 시절 느낌으로 바꿔드려요.</p>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/*" />
+    <span id="dropText">사진을 끌어다 놓거나 눌러서 선택</span>
+  </label>
+
+  <canvas id="canvas"></canvas>
+
+  <div class="actions" id="actions">
+    <button class="download" id="download">다운로드</button>
+    <button class="reset" id="reset">다른 사진</button>
+  </div>
+
+<script>
+  const MAX_SIZE = 720; // retro low-res feel
+  const fileInput = document.getElementById('file');
+  const drop = document.getElementById('drop');
+  const dropText = document.getElementById('dropText');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const actions = document.getElementById('actions');
+  const downloadBtn = document.getElementById('download');
+  const resetBtn = document.getElementById('reset');
+
+  function handleFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => render(img);
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function render(img) {
+    // downscale to MAX_SIZE on the long edge for a low-res vibe
+    let { width, height } = img;
+    const scale = Math.min(1, MAX_SIZE / Math.max(width, height));
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+    canvas.width = width;
+    canvas.height = height;
+    ctx.drawImage(img, 0, 0, width, height);
+    applyFilter();
+    canvas.style.display = 'block';
+    actions.style.display = 'flex';
+    drop.style.display = 'none';
+  }
+
+  // The 2016 look: oversaturated, a touch of contrast, warm tint.
+  function applyFilter() {
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const px = data.data;
+    const sat = 1.5;       // oversaturation
+    const contrast = 1.12; // mild contrast
+    for (let i = 0; i < px.length; i += 4) {
+      let r = px[i], g = px[i + 1], b = px[i + 2];
+      // saturation around luminance
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      r = lum + (r - lum) * sat;
+      g = lum + (g - lum) * sat;
+      b = lum + (b - lum) * sat;
+      // contrast around mid gray
+      r = (r - 128) * contrast + 128;
+      g = (g - 128) * contrast + 128;
+      b = (b - 128) * contrast + 128;
+      // warm tint
+      r *= 1.06;
+      b *= 0.94;
+      px[i] = clamp(r);
+      px[i + 1] = clamp(g);
+      px[i + 2] = clamp(b);
+    }
+    ctx.putImageData(data, 0, 0);
+  }
+
+  function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+  function download() {
+    // export as JPEG with lossy quality to add that compressed-2016 feel
+    canvas.toBlob((blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'retro-2016.jpg';
+      a.click();
+      URL.revokeObjectURL(url);
+    }, 'image/jpeg', 0.55);
+  }
+
+  function reset() {
+    canvas.style.display = 'none';
+    actions.style.display = 'none';
+    drop.style.display = 'block';
+    fileInput.value = '';
+  }
+
+  fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+  downloadBtn.addEventListener('click', download);
+  resetBtn.addEventListener('click', reset);
+
+  ['dragenter', 'dragover'].forEach((ev) =>
+    drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); })
+  );
+  ['dragleave', 'drop'].forEach((ev) =>
+    drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); })
+  );
+  drop.addEventListener('drop', (e) => handleFile(e.dataTransfer.files[0]));
+</script>
+</body>
+</html>
